@@ -1,0 +1,49 @@
+name: 每日通货汇率更新
+
+# 每天两次抓取 poe2scout 最新通货汇率并提交 data 目录；
+# 推送到 main 后 Vercel 会自动重新部署。
+# 说明：poe2scout 的每日价格快照在 UTC 00:00（北京时间 08:00）生成。
+on:
+  schedule:
+    # UTC 16:05 = 北京时间 00:05（凌晨更新，取当前最新可得数据）
+    - cron: "5 16 * * *"
+    # UTC 00:05 = 北京时间 08:05（紧跟当天快照）
+    - cron: "5 0 * * *"
+  workflow_dispatch:
+
+# 使用内置 GITHUB_TOKEN 提交数据，无需手动配置任何 Token
+permissions:
+  contents: write
+
+concurrency:
+  group: update-rates
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 抓取最新汇率
+        run: npm run fetch-data
+
+      - name: 有变更则提交推送
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          if git diff --cached --quiet; then
+            echo "数据无变化，跳过提交"
+          else
+            git commit -m "chore(data): 每日汇率更新 $(TZ=Asia/Shanghai date +'%F %H:%M')"
+            git push
+          fi
